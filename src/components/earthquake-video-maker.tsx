@@ -69,10 +69,8 @@ export function EarthquakeVideoMaker() {
       return "開始日は終了日以前にしてください。";
     }
 
-    const dates = buildDateList(startDate, endDate);
-
-    if (dates.length > 365) {
-      return "期間は最大365日までです。";
+    if (endDate > getTenYearEndDate(startDate)) {
+      return "期間は最大10年までです。";
     }
 
     return "";
@@ -424,6 +422,15 @@ function getLocalDateString(date: Date) {
   const day = String(date.getDate()).padStart(2, "0");
 
   return `${year}-${month}-${day}`;
+}
+
+function getTenYearEndDate(startDate: string) {
+  const [year, month, day] = startDate.split("-").map(Number);
+  const endYear = year + 10;
+  const endMonthDayCount = new Date(Date.UTC(endYear, month, 0)).getUTCDate();
+  const endDay = Math.min(day, endMonthDayCount);
+
+  return `${endYear}-${String(month).padStart(2, "0")}-${String(endDay).padStart(2, "0")}`;
 }
 
 function formatDuration(seconds: number) {
