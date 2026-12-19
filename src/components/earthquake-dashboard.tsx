@@ -13,6 +13,7 @@ import {
 } from "@/lib/earthquakes";
 import { fetchJmaIntensityPoints, type JmaIntensityPoint } from "@/lib/jma-intensity";
 import { fetchLatestEarthquakeEvents } from "@/lib/jma";
+import { EarthquakeVideoMaker } from "@/components/earthquake-video-maker";
 
 const focusLevels = [
   { value: 0, label: "すべて" },
@@ -367,6 +368,8 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
           />
         </div>
       </section>
+
+      {!isYearCaptureMode && <EarthquakeVideoMaker />}
 
       <section className="dashboard-grid">
         <article className="panel map-panel">

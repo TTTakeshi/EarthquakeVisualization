@@ -1,6 +1,6 @@
 import { earthquakeEvents, type EarthquakeEvent } from "@/lib/earthquakes";
 
-type JmaListEntry = {
+export type JmaListEntry = {
   ctt?: string;
   eid?: string;
   rdt?: string;
@@ -53,7 +53,10 @@ export async function getEarthquakeEvents(): Promise<EarthquakeEvent[]> {
   }
 }
 
-function normalizeJmaEarthquakes(items: JmaListEntry[], allowArchived: boolean): EarthquakeEvent[] {
+export function normalizeJmaEarthquakes(
+  items: JmaListEntry[],
+  allowArchived: boolean
+): EarthquakeEvent[] {
   const grouped = new Map<string, JmaListEntry[]>();
 
   for (const item of items) {

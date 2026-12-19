@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { buildDateList, parseDailyArchivePage } from "../src/lib/jma-daily-parser.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const artifactDir = join(repoRoot, "artifacts");
@@ -52,77 +53,10 @@ async function isServerReady() {
   }
 }
 
-function parseDailyArchivePage(html, date) {
-  const preMatch = html.match(/<pre>([\s\S]*?)<\/pre>/);
-
-  if (!preMatch) {
-    throw new Error(`JMA ${date} archive did not contain an earthquake list`);
-  }
-
-  const linePattern =
-    /^2026\s+(\d{1,2})\s+(\d{1,2})\s+(\d{2}:\d{2})\s+(\d{1,2}\.\d)\s+(\d{1,2})°\s*(\d{1,2}\.\d)'N\s+(\d{1,3})°\s*(\d{1,2}\.\d)'E\s+(-?\d+)\s+(-?[\d.]+|-)\s+(.+?)\s*$/gm;
-  const items = [];
-  const [, monthText, dayText] = date.split("-");
-
-  for (const match of preMatch[1].matchAll(linePattern)) {
-    const [
-      ,
-      recordMonthText,
-      recordDayText,
-      timeText,
-      secondsText,
-      latitudeDegrees,
-      latitudeMinutes,
-      longitudeDegrees,
-      longitudeMinutes,
-      depthText,
-      magnitudeText,
-      place
-    ] = match;
-
-    if (
-      Number(recordMonthText) !== Number(monthText) ||
-      Number(recordDayText) !== Number(dayText)
-    ) {
-      continue;
-    }
-
-    const magnitude = Number.parseFloat(magnitudeText);
-
-    if (!Number.isFinite(magnitude) || magnitude < minimumMagnitude) {
-      continue;
-    }
-
-    const [hour, minute] = timeText.split(":");
-    const [second, tenth] = secondsText.split(".");
-    const monthTextPadded = monthText.padStart(2, "0");
-    const dayTextPadded = dayText.padStart(2, "0");
-    const latitude = Number(latitudeDegrees) + Number(latitudeMinutes) / 60;
-    const longitude = Number(longitudeDegrees) + Number(longitudeMinutes) / 60;
-    const depthKm = Number.parseInt(depthText, 10);
-    const eid = `2026${monthTextPadded}${dayTextPadded}${hour}${minute}${second}${tenth}`;
-    const at = `2026-${monthTextPadded}-${dayTextPadded}T${timeText}:${secondsText}+09:00`;
-    const depthMeters = Math.round(depthKm * 1000);
-
-    items.push({
-      eid,
-      at,
-      ttl: "震源・震度情報",
-      anm: place.trim(),
-      cod: `+${latitude.toFixed(4)}+${longitude.toFixed(4)}-${depthMeters}/`,
-      mag: magnitudeText
-    });
-  }
-
-  return items;
-}
-
 async function fetchYearArchiveItems() {
   const items = [];
-  const start = Date.UTC(2026, 0, 1);
 
-  for (let index = 0; index < 365; index += 1) {
-    const date = new Date(start + index * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  for (const date of buildDateList("2026-01-01", "2026-12-31")) {
     const archiveDate = date.replaceAll("-", "");
     const archiveUrl = `https://www.data.jma.go.jp/svd/eqev/data/daily_map/${archiveDate}.html`;
     const response = await fetch(archiveUrl);
@@ -136,7 +70,7 @@ async function fetchYearArchiveItems() {
     }
 
     const html = await response.text();
-    items.push(...parseDailyArchivePage(html, date));
+    items.push(...parseDailyArchivePage(html, date, minimumMagnitude));
   }
 
   if (items.length === 0) {
