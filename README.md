@@ -39,7 +39,7 @@
 - 気象庁詳細データ: https://www.jma.go.jp/bosai/quake/data/{detail_json_file}
 
 取得した一覧データからイベント ID ごとにレコードをまとめ、震源・震度情報を優先して整形しています。
-選択時の周辺観測点震度は、イベントごとの詳細 JSON をサーバールート経由で取得して利用します。
+選択時の周辺観測点震度は、イベントごとの詳細 JSON をブラウザーから直接取得して利用します。
 
 ## Getting Started
 
@@ -76,17 +76,25 @@ npm run dev
 
 ```bash
 npm run build
-npm run start
 ```
+
+`npm run build` は GitHub Pages 用の静的ファイルを `out/` に生成します。通常の Next.js サーバーは不要です。
+
+## GitHub Pages
+
+リポジトリの **Settings > Pages > Build and deployment** を **GitHub Actions** に設定してください。`main` ブランチへの push または手動実行で、`.github/workflows/deploy-pages.yml` が静的サイトを公開します。
+
+公開 URL は通常 `https://TTTakeshi.github.io/EarthquakeVisualization/` です。プロジェクトページ用のパスを `next.config.mjs` の `basePath` に設定しています。
+
+Google Maps を表示する場合は、リポジトリの **Settings > Secrets and variables > Actions** に `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` を登録してください。Google Cloud 側では Maps JavaScript API のリファラー制限に `https://TTTakeshi.github.io/*` を追加します。
+
+気象庁の一覧・詳細 JSON はブラウザーから直接取得します。取得失敗時はビルド時のデータまたは内蔵デモデータを表示します。
 
 ## Project Structure
 
 ```text
 src/
   app/
-    api/
-      earthquake-intensity/
-        route.ts
     globals.css
     layout.tsx
     page.tsx
@@ -94,12 +102,13 @@ src/
     earthquake-dashboard.tsx
   lib/
     earthquakes.ts
+    jma-intensity.ts
     jma.ts
 ```
 
 ## Behavior Notes
 
-- 地震データは 300 秒単位で再検証されます。
+- ブラウザーは気象庁の一覧 JSON を読み込み、静的ビルド時のデータを最新情報へ更新します。
 - 取得データは過去 1 年分のイベントを対象にしています。
 - 初期フィルターは M4.5+ です。必要に応じて「すべて」/ M5.0+ / M5.5+ / M6.0+ に切り替えできます。
 - 選択中フィルターに該当イベントがない場合は、自動で全件表示にフォールバックし、注記を表示します。
@@ -119,5 +128,4 @@ src/
 
 - `npm run dev`: 開発サーバー起動
 - `npm run build`: 本番ビルド作成
-- `npm run start`: 本番サーバー起動
 - `npm run lint`: lint 実行

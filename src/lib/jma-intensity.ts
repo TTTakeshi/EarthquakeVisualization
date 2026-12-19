@@ -1,4 +1,10 @@
-import { NextResponse } from "next/server";
+export type JmaIntensityPoint = {
+  id: string;
+  name: string;
+  intensityLabel: string;
+  latitude: number;
+  longitude: number;
+};
 
 type JmaIntensityStation = {
   Name?: string;
@@ -35,41 +41,25 @@ type JmaDetailResponse = {
 const JMA_DETAIL_BASE = "https://www.jma.go.jp/bosai/quake/data/";
 const DETAIL_FILE_PATTERN = /^\d{14}_\d{14}_[A-Za-z0-9]+_\d+\.json$/;
 
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const detail = searchParams.get("detail")?.trim() ?? "";
-
+export async function fetchJmaIntensityPoints(detail: string): Promise<JmaIntensityPoint[]> {
   if (!DETAIL_FILE_PATTERN.test(detail)) {
-    return NextResponse.json({ points: [] }, { status: 400 });
+    throw new Error("Invalid JMA detail file");
   }
 
-  try {
-    const response = await fetch(`${JMA_DETAIL_BASE}${detail}`, {
-      next: { revalidate: 300 }
-    });
+  const response = await fetch(`${JMA_DETAIL_BASE}${encodeURIComponent(detail)}`);
 
-    if (!response.ok) {
-      return NextResponse.json({ points: [] }, { status: 502 });
-    }
-
-    const payload = (await response.json()) as JmaDetailResponse;
-    const points = extractIntensityPoints(payload);
-
-    return NextResponse.json({ points });
-  } catch {
-    return NextResponse.json({ points: [] }, { status: 500 });
+  if (!response.ok) {
+    throw new Error(`JMA detail request failed: ${response.status}`);
   }
+
+  const payload = (await response.json()) as JmaDetailResponse;
+
+  return extractIntensityPoints(payload);
 }
 
-function extractIntensityPoints(payload: JmaDetailResponse) {
+function extractIntensityPoints(payload: JmaDetailResponse): JmaIntensityPoint[] {
   const prefs = payload.Body?.Intensity?.Observation?.Pref ?? [];
-  const points: Array<{
-    id: string;
-    name: string;
-    intensityLabel: string;
-    latitude: number;
-    longitude: number;
-  }> = [];
+  const points: JmaIntensityPoint[] = [];
 
   for (const pref of prefs) {
     for (const area of pref.Area ?? []) {

@@ -19,20 +19,32 @@ type JmaListEntry = {
 const JMA_LIST_URL = "https://www.jma.go.jp/bosai/quake/data/list.json";
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
+type JmaFetchInit = RequestInit & {
+  next?: {
+    revalidate?: number;
+  };
+};
+
+export async function fetchLatestEarthquakeEvents(init?: JmaFetchInit): Promise<EarthquakeEvent[]> {
+  const response = await fetch(JMA_LIST_URL, init);
+
+  if (!response.ok) {
+    throw new Error(`JMA feed request failed: ${response.status}`);
+  }
+
+  const items = (await response.json()) as JmaListEntry[];
+  const normalized = normalizeJmaEarthquakes(items);
+
+  if (normalized.length === 0) {
+    throw new Error("JMA feed returned no usable earthquake records");
+  }
+
+  return normalized;
+}
+
 export async function getEarthquakeEvents(): Promise<EarthquakeEvent[]> {
   try {
-    const response = await fetch(JMA_LIST_URL, {
-      next: { revalidate: 300 }
-    });
-
-    if (!response.ok) {
-      throw new Error(`JMA feed request failed: ${response.status}`);
-    }
-
-    const items = (await response.json()) as JmaListEntry[];
-    const normalized = normalizeJmaEarthquakes(items);
-
-    return normalized.length > 0 ? normalized : earthquakeEvents;
+    return await fetchLatestEarthquakeEvents({ next: { revalidate: 300 } });
   } catch {
     return earthquakeEvents;
   }

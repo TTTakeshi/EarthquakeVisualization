@@ -11,6 +11,8 @@ import {
   sortByRecency,
   type EarthquakeEvent
 } from "@/lib/earthquakes";
+import { fetchJmaIntensityPoints, type JmaIntensityPoint } from "@/lib/jma-intensity";
+import { fetchLatestEarthquakeEvents } from "@/lib/jma";
 
 const focusLevels = [
   { value: 0, label: "すべて" },
@@ -59,23 +61,18 @@ const bandSizeByMagnitude: Record<(typeof magnitudeBandOrder)[number], number> =
   great: 56
 };
 
-type MapIntensityPoint = {
-  id: string;
-  name: string;
-  intensityLabel: string;
-  latitude: number;
-  longitude: number;
-};
-
 export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
   const [minimumMagnitude, setMinimumMagnitude] = useState(4.5);
   const [selectedId, setSelectedId] = useState(() => sortByRecency(events)[0]?.id ?? "");
   const [shouldShowIntensityOnMap, setShouldShowIntensityOnMap] = useState(false);
   const [shouldFocusSingleLocation, setShouldFocusSingleLocation] = useState(false);
-  const [nearbyIntensityPoints, setNearbyIntensityPoints] = useState<MapIntensityPoint[]>([]);
+  const [nearbyIntensityPoints, setNearbyIntensityPoints] = useState<JmaIntensityPoint[]>([]);
   const [showAllNearbyLabels, setShowAllNearbyLabels] = useState(false);
+  const [liveDataError, setLiveDataError] = useState(false);
+  const [nearbyIntensityError, setNearbyIntensityError] = useState(false);
   const [mapInstance, setMapInstance] = useState<google.maps.Map | null>(null);
   const [currentMapZoom, setCurrentMapZoom] = useState<number | null>(null);
+  const [displayEvents, setDisplayEvents] = useState(events);
   const { isLoaded, loadError } = useJsApiLoader({
     id: "earthquake-google-map",
     googleMapsApiKey,
@@ -83,14 +80,41 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
     region: "JP"
   });
 
-  const filteredEvents = useMemo(() => {
-    return sortByRecency(events).filter((event) => event.magnitude >= minimumMagnitude);
-  }, [events, minimumMagnitude]);
+  useEffect(() => {
+    let cancelled = false;
 
-  const effectiveEvents = filteredEvents.length > 0 ? filteredEvents : sortByRecency(events);
+    fetchLatestEarthquakeEvents({ cache: "no-store" })
+      .then((latestEvents) => {
+        if (cancelled) {
+          return;
+        }
+
+        setDisplayEvents(latestEvents);
+        setSelectedId((current) =>
+          latestEvents.some((event) => event.id === current) ? current : latestEvents[0]?.id ?? ""
+        );
+        setLiveDataError(false);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLiveDataError(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const filteredEvents = useMemo(() => {
+    return sortByRecency(displayEvents).filter((event) => event.magnitude >= minimumMagnitude);
+  }, [displayEvents, minimumMagnitude]);
+
+  const effectiveEvents = filteredEvents.length > 0 ? filteredEvents : sortByRecency(displayEvents);
   const isFilterFallback = filteredEvents.length === 0 && minimumMagnitude > 0;
 
-  const selectedEvent = effectiveEvents.find((event) => event.id === selectedId) ?? effectiveEvents[0] ?? events[0];
+  const selectedEvent =
+    effectiveEvents.find((event) => event.id === selectedId) ?? effectiveEvents[0] ?? displayEvents[0];
   const metrics = computeMetrics(effectiveEvents);
   const selectedMagnitudeDisplay = selectedEvent ? magnitudeDisplay(selectedEvent.magnitude) : undefined;
   const selectedMagnitudeTone = selectedEvent ? magnitudeTone(selectedEvent.magnitude) : "calm";
@@ -123,16 +147,16 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
         band,
         label: magnitudeBandLabels[band],
         range: magnitudeBandRanges[band],
-        count: events.filter((event) => classifyMagnitude(event.magnitude).band === band).length
+        count: displayEvents.filter((event) => classifyMagnitude(event.magnitude).band === band).length
       })),
-    [events]
+    [displayEvents]
   );
 
   const chartEvents = effectiveEvents;
   const mapEvents = shouldFocusSingleLocation && selectedEvent ? [selectedEvent] : effectiveEvents;
   const visibleNearbyPoints = useMemo(() => {
     if (!shouldFocusSingleLocation || !selectedEvent) {
-      return [] as MapIntensityPoint[];
+      return [] as JmaIntensityPoint[];
     }
 
     const prioritized = nearbyIntensityPoints
@@ -149,34 +173,27 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
   useEffect(() => {
     if (!shouldFocusSingleLocation || !selectedEvent?.detailJson) {
       setNearbyIntensityPoints([]);
+      setNearbyIntensityError(false);
 
       return;
     }
 
     setNearbyIntensityPoints([]);
+    setNearbyIntensityError(false);
 
     let cancelled = false;
 
     const loadNearbyIntensity = async () => {
       try {
-        const response = await fetch(`/api/earthquake-intensity?detail=${encodeURIComponent(selectedEvent.detailJson ?? "")}`);
-
-        if (!response.ok) {
-          if (!cancelled) {
-            setNearbyIntensityPoints([]);
-          }
-
-          return;
-        }
-
-        const payload = (await response.json()) as { points?: MapIntensityPoint[] };
+        const points = await fetchJmaIntensityPoints(selectedEvent.detailJson ?? "");
 
         if (!cancelled) {
-          setNearbyIntensityPoints(payload.points ?? []);
+          setNearbyIntensityPoints(points);
         }
       } catch {
         if (!cancelled) {
           setNearbyIntensityPoints([]);
+          setNearbyIntensityError(true);
         }
       }
     };
@@ -268,7 +285,9 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
           <div className="eyebrow">Japan seismic overview</div>
           <h1>地震を地図・一覧・指標で一目で把握する</h1>
           <p>
-            気象庁の公開データを直接取り込み、最新の震源・規模・深さ・震度をまとめて確認できるダッシュボードです。
+            {liveDataError
+              ? "最新データの取得に失敗したため、ビルド時に取得したデータを表示しています。"
+              : "気象庁の公開データを直接取り込み、最新の震源・規模・深さ・震度をまとめて確認できるダッシュボードです。"}
           </p>
 
           <div className="hero-actions">
@@ -315,6 +334,12 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
             地点を選択すると、震源地にフォーカスし周辺観測点の震度を表示します。
             {shouldFocusSingleLocation && `（表示 ${visibleNearbyPoints.length} / 取得 ${nearbyIntensityPoints.length} 件）`}
           </p>
+
+          {nearbyIntensityError && (
+            <p className="panel-note" role="alert">
+              周辺観測点の取得に失敗しました。震源情報は表示を続けます。
+            </p>
+          )}
 
           {shouldFocusSingleLocation && nearbyIntensityPoints.length > 0 && (
             <div className="hero-actions" style={{ marginTop: 0, marginBottom: 10 }}>
