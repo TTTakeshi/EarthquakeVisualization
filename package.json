@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "capture:2026": "node scripts/capture-earthquake-animation.mjs"
   },
   "dependencies": {
     "@react-google-maps/api": "^2.20.8",
@@ -20,6 +21,7 @@
     "@types/react-dom": "^19.1.0",
     "eslint": "^9.0.0",
     "eslint-config-next": "^16.2.9",
+    "playwright": "^1.66.1",
     "typescript": "^5.8.0"
   }
 }

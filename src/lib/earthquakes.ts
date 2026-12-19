@@ -208,7 +208,10 @@ export function intensityLabel(intensity: number) {
 
 export function computeMetrics(events: EarthquakeEvent[]) {
   const strongest = [...events].sort((left, right) => right.magnitude - left.magnitude)[0];
-  const recentAverage = events.reduce((sum, event) => sum + event.magnitude, 0) / events.length;
+  const recentAverage =
+    events.length === 0
+      ? 0
+      : events.reduce((sum, event) => sum + event.magnitude, 0) / events.length;
   const shallowCount = events.filter((event) => event.depthKm <= 30).length;
 
   return {

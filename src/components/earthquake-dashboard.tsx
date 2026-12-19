@@ -22,6 +22,8 @@ const focusLevels = [
   { value: 6.0, label: "M6.0+" }
 ];
 const googleMapsApiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? "";
+const captureMapCenter = { lat: 36.2048, lng: 138.2529 };
+const captureMapZoom = 6;
 
 const magnitudeBandOrder = ["micro", "minor", "light", "moderate", "strong", "major", "great"] as const;
 
@@ -73,6 +75,9 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
   const [mapInstance, setMapInstance] = useState<google.maps.Map | null>(null);
   const [currentMapZoom, setCurrentMapZoom] = useState<number | null>(null);
   const [displayEvents, setDisplayEvents] = useState(events);
+  const [isYearCaptureMode, setIsYearCaptureMode] = useState(false);
+  const [captureDay, setCaptureDay] = useState("");
+  const [captureDataLoaded, setCaptureDataLoaded] = useState(false);
   const { isLoaded, loadError } = useJsApiLoader({
     id: "earthquake-google-map",
     googleMapsApiKey,
@@ -81,9 +86,32 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
   });
 
   useEffect(() => {
-    let cancelled = false;
+    const syncCaptureParams = () => {
+      const params = new URLSearchParams(window.location.search);
+      setIsYearCaptureMode(params.get("capture") === "year-2026");
+      setCaptureDay(params.get("day") ?? "");
+    };
+    const handleCaptureDayChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ day?: string }>).detail;
+      setCaptureDay(detail?.day ?? "");
+    };
 
-    fetchLatestEarthquakeEvents({ cache: "no-store" })
+    syncCaptureParams();
+    window.addEventListener("popstate", syncCaptureParams);
+    window.addEventListener("capture-day-change", handleCaptureDayChange);
+
+    return () => {
+      window.removeEventListener("popstate", syncCaptureParams);
+      window.removeEventListener("capture-day-change", handleCaptureDayChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const captureMode =
+      new URLSearchParams(window.location.search).get("capture") === "year-2026";
+
+    fetchLatestEarthquakeEvents({ cache: "no-store" }, { allowArchived: captureMode })
       .then((latestEvents) => {
         if (cancelled) {
           return;
@@ -94,10 +122,12 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
           latestEvents.some((event) => event.id === current) ? current : latestEvents[0]?.id ?? ""
         );
         setLiveDataError(false);
+        setCaptureDataLoaded(true);
       })
       .catch(() => {
         if (!cancelled) {
           setLiveDataError(true);
+          setCaptureDataLoaded(false);
         }
       });
 
@@ -106,15 +136,27 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
     };
   }, []);
 
-  const filteredEvents = useMemo(() => {
-    return sortByRecency(displayEvents).filter((event) => event.magnitude >= minimumMagnitude);
-  }, [displayEvents, minimumMagnitude]);
+  const captureDayEvents = useMemo(
+    () =>
+      isYearCaptureMode && captureDay
+        ? displayEvents.filter((event) => event.issuedAt.startsWith(captureDay))
+        : displayEvents,
+    [captureDay, displayEvents, isYearCaptureMode]
+  );
 
-  const effectiveEvents = filteredEvents.length > 0 ? filteredEvents : sortByRecency(displayEvents);
+  const filteredEvents = useMemo(() => {
+    return sortByRecency(captureDayEvents).filter((event) => event.magnitude >= minimumMagnitude);
+  }, [captureDayEvents, minimumMagnitude]);
+
+  const effectiveEvents =
+    filteredEvents.length > 0 ? filteredEvents : sortByRecency(captureDayEvents);
   const isFilterFallback = filteredEvents.length === 0 && minimumMagnitude > 0;
 
   const selectedEvent =
-    effectiveEvents.find((event) => event.id === selectedId) ?? effectiveEvents[0] ?? displayEvents[0];
+    effectiveEvents.find((event) => event.id === selectedId) ??
+    effectiveEvents[0] ??
+    captureDayEvents[0] ??
+    (isYearCaptureMode ? createCapturePlaceholder(captureDay) : undefined);
   const metrics = computeMetrics(effectiveEvents);
   const selectedMagnitudeDisplay = selectedEvent ? magnitudeDisplay(selectedEvent.magnitude) : undefined;
   const selectedMagnitudeTone = selectedEvent ? magnitudeTone(selectedEvent.magnitude) : "calm";
@@ -122,11 +164,17 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
   const latestEvent = effectiveEvents[0];
 
   const mapCenter = useMemo(
-    () => ({ lat: selectedEvent?.latitude ?? 36.2048, lng: selectedEvent?.longitude ?? 138.2529 }),
-    [selectedEvent?.latitude, selectedEvent?.longitude]
+    () =>
+      isYearCaptureMode
+        ? captureMapCenter
+        : { lat: selectedEvent?.latitude ?? 36.2048, lng: selectedEvent?.longitude ?? 138.2529 },
+    [isYearCaptureMode, selectedEvent?.latitude, selectedEvent?.longitude]
   );
 
-  const mapZoom = useMemo(() => getMapZoom(selectedEvent?.magnitude ?? 0), [selectedEvent?.magnitude]);
+  const mapZoom = useMemo(
+    () => (isYearCaptureMode ? captureMapZoom : getMapZoom(selectedEvent?.magnitude ?? 0)),
+    [isYearCaptureMode, selectedEvent?.magnitude]
+  );
   const zoomScale = useMemo(() => getZoomScale(currentMapZoom ?? mapZoom), [currentMapZoom, mapZoom]);
 
   const mapOptions = useMemo(
@@ -306,7 +354,11 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
 
         <div className="hero-stats">
           <StatCard label="観測件数" value={`${metrics.total}件`} detail="表示中の地震イベント" />
-          <StatCard label="最大規模" value={`M${metrics.strongest.magnitude.toFixed(1)}`} detail={metrics.strongest.place} />
+          <StatCard
+            label="最大規模"
+            value={metrics.strongest ? `M${metrics.strongest.magnitude.toFixed(1)}` : "M0.0"}
+            detail={metrics.strongest?.place ?? "地震なし"}
+          />
           <StatCard label="平均規模" value={`M${metrics.recentAverage}`} detail="表示範囲の平均" />
           <StatCard
             label="最新発生"
@@ -353,7 +405,12 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
             </div>
           )}
 
-          <div className="map-frame">
+          <div
+            className="map-frame"
+            data-capture-mode={isYearCaptureMode ? "true" : "false"}
+            data-capture-day={captureDay}
+            data-capture-ready={captureDataLoaded ? "true" : "false"}
+          >
             {!googleMapsApiKey && (
               <div className="map-fallback" role="status" aria-live="polite">
                 <h3>Google Maps API キーが未設定です</h3>
@@ -606,6 +663,8 @@ export function EarthquakeDashboard({ events }: { events: EarthquakeEvent[] }) {
                     type="button"
                     className={isActive ? "event-card event-card-active" : "event-card"}
                     onClick={() => selectEvent(event.id)}
+                    data-earthquake-id={event.id}
+                    data-issued-at={event.issuedAt}
                   >
                     <div className="event-head">
                       <div>
@@ -659,6 +718,23 @@ function getMapZoom(magnitude: number) {
   }
 
   return 6.8;
+}
+
+function createCapturePlaceholder(day: string): EarthquakeEvent {
+  return {
+    id: `capture-empty-${day}`,
+    place: "この日のM4.5以上の地震はありません",
+    region: "全国",
+    issuedAt: day,
+    magnitude: 0,
+    depthKm: 0,
+    intensityLabel: "震度不明",
+    latitude: captureMapCenter.lat,
+    longitude: captureMapCenter.lng,
+    source: "気象庁",
+    status: "確定",
+    summary: ""
+  };
 }
 
 function bandToneForBand(band: (typeof magnitudeBandOrder)[number]) {

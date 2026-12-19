@@ -129,3 +129,16 @@ src/
 - `npm run dev`: 開発サーバー起動
 - `npm run build`: 本番ビルド作成
 - `npm run lint`: lint 実行
+- `npm run capture:2026`: 2026年のM4.5以上の地震を日別に固定画角でキャプチャし GIF/MP4 を生成
+
+## 2026年地震動画
+
+`npm run capture:2026` は気象庁の日別震源リストから2026年1月1日〜12月31日のM4.5以上の地震を取得し、1日を0.5秒として固定した日本全体の画角に震源を表示して182.5秒のGIFとMP4を生成します。地図の中心・ズームは動画生成中に変更されません。
+
+実行前に以下を準備してください。
+
+- `.env.local` に `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` を設定
+- `npx playwright install chromium`
+- `ffmpeg` を PATH に追加
+
+生成物は `artifacts/earthquake-2026.gif` と `artifacts/earthquake-2026.mp4` に保存されます。日別の地震件数は `artifacts/earthquake-2026-timeline.json` に記録されます。

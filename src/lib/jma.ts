@@ -25,7 +25,10 @@ type JmaFetchInit = RequestInit & {
   };
 };
 
-export async function fetchLatestEarthquakeEvents(init?: JmaFetchInit): Promise<EarthquakeEvent[]> {
+export async function fetchLatestEarthquakeEvents(
+  init?: JmaFetchInit,
+  options?: { allowArchived?: boolean }
+): Promise<EarthquakeEvent[]> {
   const response = await fetch(JMA_LIST_URL, init);
 
   if (!response.ok) {
@@ -33,7 +36,7 @@ export async function fetchLatestEarthquakeEvents(init?: JmaFetchInit): Promise<
   }
 
   const items = (await response.json()) as JmaListEntry[];
-  const normalized = normalizeJmaEarthquakes(items);
+  const normalized = normalizeJmaEarthquakes(items, options?.allowArchived ?? false);
 
   if (normalized.length === 0) {
     throw new Error("JMA feed returned no usable earthquake records");
@@ -44,13 +47,13 @@ export async function fetchLatestEarthquakeEvents(init?: JmaFetchInit): Promise<
 
 export async function getEarthquakeEvents(): Promise<EarthquakeEvent[]> {
   try {
-    return await fetchLatestEarthquakeEvents({ next: { revalidate: 300 } });
+    return await fetchLatestEarthquakeEvents({ cache: "no-store" });
   } catch {
     return earthquakeEvents;
   }
 }
 
-function normalizeJmaEarthquakes(items: JmaListEntry[]): EarthquakeEvent[] {
+function normalizeJmaEarthquakes(items: JmaListEntry[], allowArchived: boolean): EarthquakeEvent[] {
   const grouped = new Map<string, JmaListEntry[]>();
 
   for (const item of items) {
@@ -68,7 +71,7 @@ function normalizeJmaEarthquakes(items: JmaListEntry[]): EarthquakeEvent[] {
   const preferred = Array.from(grouped.values())
     .map(selectBestRecord)
     .filter((item): item is JmaListEntry => Boolean(item?.mag && item?.anm))
-    .filter((item) => isWithinPastYear(item));
+    .filter((item) => allowArchived || isWithinPastYear(item));
 
   return preferred.map((item, index) => convertRecordToEvent(item, index));
 }
